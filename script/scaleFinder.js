@@ -1,5 +1,6 @@
 const scaleFinderModule = {
     selectedNotes: new Set(),
+    activeScale: null, // { root, type } shown as ghost notes
     
     scales: {
         'Major': [0, 2, 4, 5, 7, 9, 11],
@@ -15,20 +16,30 @@ const scaleFinderModule = {
         'Pentatonic Minor': [0, 3, 5, 7, 10],
         'Blues': [0, 3, 5, 6, 7, 10],
         'Whole Tone': [0, 2, 4, 6, 8, 10],
-        'Diminished': [0, 2, 3, 5, 6, 8, 9, 11],
-        'Chromatic': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        'Diminished': [0, 2, 3, 5, 6, 8, 9, 11]
     },
     
     noteNames: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
     
     init() {
+        this.selectedNotes.clear();
+        this.activeScale = null;
         this.setupEventListeners();
+        document.getElementById('scale-results').addEventListener('click', (e) => {
+            const card = e.target.closest('[data-root]');
+            if (!card) return;
+            const root = Number(card.dataset.root), type = card.dataset.type;
+            const same = this.activeScale && this.activeScale.root === root && this.activeScale.type === type;
+            this.activeScale = same ? null : { root, type };
+            this.findScales();
+        });
     },
     
     setupEventListeners() {
         document.querySelectorAll('.piano-key').forEach(key => {
             key.addEventListener('click', (e) => {
                 const note = parseInt(e.target.dataset.note);
+                audio.note(note);
                 this.toggleNote(note);
             });
         });
@@ -53,7 +64,18 @@ const scaleFinderModule = {
         this.findScales();
     },
     
+    showGhosts() {
+        const { root, type } = this.activeScale || {};
+        const notes = type ? this.scales[type].map(i => (root + i) % 12) : [];
+        document.querySelectorAll('.piano-key').forEach(key => {
+            const note = Number(key.dataset.note);
+            key.classList.toggle('ghost', notes.includes(note) && !this.selectedNotes.has(note));
+        });
+    },
+    
     findScales() {
+        if (this.selectedNotes.size === 0) this.activeScale = null;
+        this.showGhosts();
         if (this.selectedNotes.size === 0) {
             document.getElementById('scale-results').innerHTML = `
                 <div class="text-center text-gray-500 py-8">
@@ -74,6 +96,8 @@ const scaleFinderModule = {
                 
                 if (match.percentage > 0) {
                     matches.push({
+                        root,
+                        type: scaleName,
                         name: `${this.noteNames[root]} ${scaleName}`,
                         percentage: match.percentage,
                         missing: match.missing,
@@ -83,17 +107,15 @@ const scaleFinderModule = {
             }
         }
         
-        matches.sort((a, b) => b.percentage - a.percentage);
+        // best match first, then Major/Natural Minor, then fewest unused notes
+        const priority = m => /(Major|\(Natural\))$/.test(m.name) && !m.name.includes('Pentatonic') ? 0 : 1;
+        matches.sort((a, b) =>
+            b.percentage - a.percentage ||
+            priority(a) - priority(b) ||
+            a.missing.length - b.missing.length
+        );
         
-        const priorityScales = matches.filter(m => 
-            m.name.includes('Major') || m.name.includes('Minor')
-        ).slice(0, 5);
-        
-        const otherScales = matches.filter(m => 
-            !m.name.includes('Major') && !m.name.includes('Minor')
-        ).slice(0, 5);
-        
-        this.displayResults([...priorityScales, ...otherScales].slice(0, 10));
+        this.displayResults(matches.slice(0, 10));
     },
     
     calculateMatch(selectedNotes, scaleNotes) {
@@ -128,7 +150,7 @@ const scaleFinderModule = {
         }
         
         resultsContainer.innerHTML = matches.map((match, index) => `
-            <div class="card p-4 rounded-lg mb-3 hover:border-[#00b7ff] transition-colors">
+            <div class="card p-4 rounded-lg mb-3 cursor-pointer" data-root="${match.root}" data-type="${match.type}" style="${this.activeScale && this.activeScale.root === match.root && this.activeScale.type === match.type ? 'border-color:#00b7ff' : ''}">
                 <div class="flex justify-between items-center mb-2">
                     <div class="font-semibold ${index < 3 ? 'accent' : ''}">${match.name}</div>
                     <div class="text-sm font-mono ${match.percentage === 100 ? 'accent' : 'text-gray-400'}">
@@ -147,6 +169,7 @@ const scaleFinderModule = {
     
     reset() {
         this.selectedNotes.clear();
+        this.activeScale = null;
         document.querySelectorAll('.piano-key').forEach(key => {
             key.classList.remove('selected');
         });
@@ -201,7 +224,7 @@ function loadScaleFinderModule() {
             </div>
             
             <div class="mt-6 text-xs text-gray-600 text-center">
-                💡 Tip: Major and Minor scales are prioritized in results. Perfect matches (100%) appear at the top.
+                💡 Tip: Click a result to preview its notes on the keyboard. Major and Minor scales are prioritized. Perfect matches (100%) appear at the top.
             </div>
         </div>
     `;
@@ -261,6 +284,16 @@ function loadScaleFinderModule() {
         .black-key:hover {
             background: linear-gradient(180deg, #00b7ff 0%, #0099dd 100%);
             transform: translateX(-50%) translateY(2px);
+        }
+        
+        .white-key.ghost {
+            background: linear-gradient(180deg, #c4ecff 0%, #8fd8ff 100%);
+            border: 2px dashed #00b7ff;
+        }
+        
+        .black-key.ghost {
+            background: #0d4a66;
+            border: 2px dashed #00b7ff;
         }
         
         .black-key.selected {

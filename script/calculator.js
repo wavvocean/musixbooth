@@ -3,6 +3,7 @@
 const calculatorModule = {
     bpm: 120,
     currentMode: 'notes',
+    currentPreset: 'hall',
     
     divisions: [
         { name: '1/1', value: 1 },
@@ -52,22 +53,27 @@ const calculatorModule = {
         this.setupEventListeners();
         this.calculate();
         
-        // Apply default reverb preset (Large Hall)
-        setTimeout(() => {
-            this.applyReverbPreset('hall');
-        }, 100);
+        this.currentMode = 'notes';
+        this.applyReverbPreset('hall', false);
+        ['note', 'ms', 'hz'].forEach(id => {
+            document.getElementById(`conv-${id}`).addEventListener('input', () => this.convert(id));
+        });
+        this.convert('note');
     },
     
     setupEventListeners() {
         const bpmInput = document.getElementById('calc-bpm');
         if (bpmInput) {
             bpmInput.addEventListener('input', (e) => {
-                this.bpm = parseInt(e.target.value) || 120;
+                document.getElementById('sync-dot').style.background = '#4b5563';
+                this.bpm = Math.max(parseInt(e.target.value) || 120, 1);
                 this.calculate();
+                this.applyReverbPreset(this.currentPreset, false);
+                this.convert('note');
             });
         }
         
-        document.addEventListener('click', (e) => {
+        document.getElementById('app-content').firstElementChild.addEventListener('click', (e) => {
             if (e.target.classList.contains('mode-btn')) {
                 this.currentMode = e.target.dataset.mode;
                 
@@ -85,20 +91,20 @@ const calculatorModule = {
     },
     
     calculate() {
-        const oneBeatMs = (60 / this.bpm) * 1000;
+        const wholeNoteMs = (240 / this.bpm) * 1000;
         
         this.divisions.forEach(division => {
             let ms;
             
             switch(this.currentMode) {
                 case 'notes':
-                    ms = oneBeatMs / division.value;
+                    ms = wholeNoteMs / division.value;
                     break;
                 case 'dotted':
-                    ms = (oneBeatMs / division.value) * 1.5;
+                    ms = (wholeNoteMs / division.value) * 1.5;
                     break;
                 case 'triplet':
-                    ms = (oneBeatMs / division.value) * (2/3);
+                    ms = (wholeNoteMs / division.value) * (2/3);
                     break;
             }
             
@@ -106,17 +112,47 @@ const calculatorModule = {
             
             const msCell = document.getElementById(`delay-ms-${division.value}`);
             const hzCell = document.getElementById(`delay-hz-${division.value}`);
-            const totalCell = document.getElementById(`delay-total-${division.value}`);
-            
+                        
             if (msCell) msCell.textContent = ms.toFixed(2);
             if (hzCell) hzCell.textContent = hz.toFixed(2);
-            if (totalCell) totalCell.textContent = ms.toFixed(2);
-        });
+                    });
     },
     
-    applyReverbPreset(presetKey) {
+    noteMs(value) {
+        const [division, factor] = value.split(':').map(Number);
+        return (240000 / this.bpm / division) * factor;
+    },
+
+    // source: the field the user edited ('note', 'ms' or 'hz')
+    convert(source) {
+        const note = document.getElementById('conv-note');
+        const ms = document.getElementById('conv-ms');
+        const hz = document.getElementById('conv-hz');
+        const info = document.getElementById('conv-info');
+        const value = source === 'note' ? this.noteMs(note.value)
+            : source === 'hz' ? 1000 / hz.value : Number(ms.value);
+        if (!(value > 0 && isFinite(value))) {
+            if (source === 'ms') hz.value = '';
+            if (source === 'hz') ms.value = '';
+            info.textContent = '';
+            return;
+        }
+        if (source !== 'ms') ms.value = value.toFixed(2);
+        if (source !== 'hz') hz.value = (1000 / value).toFixed(2);
+        if (source === 'note') {
+            info.textContent = '';
+            return;
+        }
+        const distance = o => Math.abs(Math.log(this.noteMs(o.value) / value));
+        const nearest = [...note.options].reduce((a, b) => distance(b) < distance(a) ? b : a);
+        note.value = nearest.value;
+        info.textContent = `Nearest note: ${nearest.text} = ${this.noteMs(nearest.value).toFixed(2)} ms`;
+    },
+
+    applyReverbPreset(presetKey, notify = true) {
         const preset = this.reverbPresets[presetKey];
         if (!preset) return;
+        this.currentPreset = presetKey;
         
         const oneBeatMs = (60 / this.bpm) * 1000;
         
@@ -126,7 +162,7 @@ const calculatorModule = {
         
         document.getElementById('reverb-preset-name').textContent = preset.name;
         document.getElementById('reverb-predelay').textContent = predelay;
-        document.getElementById('reverb-predelay-note').textContent = this.formatBeats(preset.predelayBeats);
+        document.getElementById('reverb-predelay-note').textContent = `1/${16 / preset.predelayBeats} note`;
         document.getElementById('reverb-decay').textContent = decay;
         document.getElementById('reverb-decay-bars').textContent = `${preset.decayBeats} ${preset.decayBeats === 1 ? 'bar' : 'bars'}`;
         document.getElementById('reverb-total').textContent = total;
@@ -136,15 +172,7 @@ const calculatorModule = {
         });
         document.querySelector(`[data-preset="${presetKey}"]`).classList.add('active');
         
-        this.showNotification(`${preset.name} preset applied!`, 'success');
-    },
-    
-    formatBeats(beats) {
-        if (beats >= 1) return `${beats} beat${beats > 1 ? 's' : ''}`;
-        if (beats === 0.5) return '1/2 note';
-        if (beats === 0.25) return '1/4 note';
-        const division = Math.round(1 / beats);
-        return `1/${division}`;
+        if (notify) this.showNotification(`${preset.name} preset applied!`, 'success');
     },
     
     copyToClipboard(text, message) {
@@ -198,7 +226,7 @@ function loadCalculatorModule() {
                     </div>
                     <div class="text-sm text-gray-500 pt-6">
                         <div class="flex items-center gap-2">
-                            <span class="w-2 h-2 bg-[#00b7ff] rounded-full"></span>
+                            <span id="sync-dot" class="w-2 h-2 rounded-full" style="background:${localStorage.getItem('musixbooth_bpm') ? '#00b7ff' : '#4b5563'}"></span>
                             Synced from Tapper
                         </div>
                     </div>
@@ -221,44 +249,8 @@ function loadCalculatorModule() {
                 </div>
             </div>
             
-            <!-- Delay Times Table -->
-            <div class="card p-6 rounded-lg mb-6">
-                <h3 class="text-lg font-semibold mb-4">Delay Times</h3>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="border-b border-[#2a2a35]">
-                                <th class="text-left py-3 px-4 font-semibold">Note</th>
-                                <th class="text-right py-3 px-4 font-semibold">Delay Time (ms)</th>
-                                <th class="text-right py-3 px-4 font-semibold">Frequency (Hz)</th>
-                                <th class="text-right py-3 px-4 font-semibold">Total Time (ms)</th>
-                                <th class="text-right py-3 px-4 font-semibold">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${[1, 2, 4, 8, 16, 32, 64, 128].map(div => `
-                                <tr class="border-b border-[#2a2a35] hover:bg-[#1a1a1f] transition-colors">
-                                    <td class="py-3 px-4 font-medium">1/${div}</td>
-                                    <td class="text-right py-3 px-4 font-mono accent" id="delay-ms-${div}">--</td>
-                                    <td class="text-right py-3 px-4 font-mono text-gray-400" id="delay-hz-${div}">--</td>
-                                    <td class="text-right py-3 px-4 font-mono accent" id="delay-total-${div}">--</td>
-                                    <td class="text-right py-3 px-4">
-                                        <button 
-                                            class="copy-delay-btn text-xs px-3 py-1 bg-[#00b7ff] text-[#0e0e11] rounded hover:bg-[#00d4ff] transition-all font-medium"
-                                            onclick="calculatorModule.copyToClipboard(document.getElementById('delay-ms-${div}').textContent + ' ms', 'Delay time copied!')"
-                                        >
-                                            Copy
-                                        </button>
-                                    </td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            
             <!-- Reverb Presets -->
-            <div class="card p-6 rounded-lg">
+            <div class="card p-6 rounded-lg mb-6">
                 <h3 class="text-lg font-semibold mb-4">Reverb Presets</h3>
                 
                 <div class="grid grid-cols-4 gap-3 mb-6">
@@ -295,6 +287,54 @@ function loadCalculatorModule() {
                         </div>
                     </div>
                 </div>
+            </div>
+            
+            <!-- Delay Times Table -->
+            <div class="card p-6 rounded-lg">
+                <h3 class="text-lg font-semibold mb-4">Delay Times</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-[#2a2a35]">
+                                <th class="text-left py-3 px-4 font-semibold">Note</th>
+                                <th class="text-right py-3 px-4 font-semibold">Delay Time (ms)</th>
+                                <th class="text-right py-3 px-4 font-semibold">Frequency (Hz)</th>
+                                                                <th class="text-right py-3 px-4 font-semibold">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${[1, 2, 4, 8, 16, 32, 64, 128].map(div => `
+                                <tr class="border-b border-[#2a2a35] hover:bg-[#1a1a1f] transition-colors">
+                                    <td class="py-3 px-4 font-medium">1/${div}</td>
+                                    <td class="text-right py-3 px-4 font-mono accent" id="delay-ms-${div}">--</td>
+                                    <td class="text-right py-3 px-4 font-mono text-gray-400" id="delay-hz-${div}">--</td>
+                                                                        <td class="text-right py-3 px-4">
+                                        <button 
+                                            class="copy-delay-btn text-xs px-3 py-1 bg-[#00b7ff] text-[#0e0e11] rounded hover:bg-[#00d4ff] transition-all font-medium"
+                                            onclick="calculatorModule.copyToClipboard(document.getElementById('delay-ms-${div}').textContent + ' ms', 'Delay time copied!')"
+                                        >
+                                            Copy
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- Converter -->
+            <div class="card p-6 rounded-lg mt-6">
+                <h3 class="text-lg font-semibold mb-4">ms / Note / Hz Converter</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                    <label>Time (ms)<input type="number" id="conv-ms" min="0" step="any" class="w-full bg-[#0e0e11] border border-[#2a2a35] rounded px-3 py-2 font-mono focus:border-[#00b7ff] focus:outline-none"></label>
+                    <label>Note<select id="conv-note" class="w-full bg-[#0e0e11] border border-[#2a2a35] rounded px-3 py-2 font-mono focus:border-[#00b7ff] focus:outline-none">
+                        ${[1, 2, 4, 8, 16, 32, 64, 128].map(d => [['', 1], [' dotted', 1.5], [' triplet', 2 / 3]].map(([label, f]) =>
+                            `<option value="${d}:${f}" ${d === 4 && f === 1 ? 'selected' : ''}>1/${d}${label}</option>`).join('')).join('')}
+                    </select></label>
+                    <label>Frequency (Hz)<input type="number" id="conv-hz" min="0" step="any" class="w-full bg-[#0e0e11] border border-[#2a2a35] rounded px-3 py-2 font-mono focus:border-[#00b7ff] focus:outline-none"></label>
+                </div>
+                <div id="conv-info" class="text-xs text-gray-500 mt-3"></div>
             </div>
             
             <div class="mt-6 text-xs text-gray-600 text-center">
