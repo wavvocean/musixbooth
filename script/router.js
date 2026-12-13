@@ -38,6 +38,8 @@ const router = {
         content.style.opacity = '0';
         
         setTimeout(() => {
+            tapperModule.cleanup();
+            analyzerModule.cleanup();
             switch(route) {
                 case 'home':
                     this.loadHome();
@@ -47,6 +49,9 @@ const router = {
                     break;
                 case 'calculator':
                     loadCalculatorModule();
+                    break;
+                case 'analyzer':
+                    loadAnalyzerModule();
                     break;
                 case 'scale-finder':
                     loadScaleFinderModule();
@@ -83,9 +88,9 @@ const router = {
                         <p class="text-sm text-gray-400">Identify scales from selected notes.</p>
                     </div>
                     
-                    <div class="card p-6 rounded-lg opacity-50">
-                        <h3 class="text-xl font-semibold mb-2">BPM/Key Analyzer</h3>
-                        <p class="text-sm text-gray-400">Coming soon - Analyze audio files for BPM and key.</p>
+                    <div class="card p-6 rounded-lg cursor-pointer" onclick="router.navigate('analyzer')">
+                        <h3 class="text-xl font-semibold mb-2 accent">BPM/Key Analyzer</h3>
+                        <p class="text-sm text-gray-400">Detect the tempo and key of an audio file.</p>
                     </div>
                 </div>
 

@@ -5,6 +5,7 @@ const tapperModule = {
     resetDelay: 3000,
     spacebarHandler: null,
     isInitialized: false,
+    clicks: [],
 
     init() {
         if (this.isInitialized) {
@@ -19,7 +20,14 @@ const tapperModule = {
             document.removeEventListener('keydown', this.spacebarHandler);
             this.spacebarHandler = null;
         }
+        this.reset();
+        this.stopClicks();
         this.isInitialized = false;
+    },
+
+    stopClicks() {
+        this.clicks.forEach(osc => osc.stop());
+        this.clicks = [];
     },
 
     setupEventListeners() {
@@ -30,7 +38,7 @@ const tapperModule = {
         this.spacebarHandler = (e) => {
             if (e.code === 'Space' && router.currentRoute === 'tapper') {
                 e.preventDefault();
-                this.handleTap();
+                if (!e.repeat) this.handleTap();
             }
         };
 
@@ -39,11 +47,14 @@ const tapperModule = {
 
         const resetBtn = document.getElementById('reset-btn');
         if (resetBtn) {
-            resetBtn.addEventListener('click', () => this.reset());
+            resetBtn.addEventListener('click', () => {
+                this.stopClicks();
+                this.reset();
+            });
         }
         const copyBtn = document.getElementById('copy-btn');
         if (copyBtn) {
-            copyBtn.addEventListener('click', () => this.copyBtn());
+            copyBtn.addEventListener('click', () => this.copyBPM());
         }
     },
 
@@ -57,6 +68,8 @@ const tapperModule = {
             }
         }
         this.taps.push(now);
+        this.stopClicks();
+        audio.click();
 
         const circle = document.getElementById('tap-circle');
         if (circle) {
@@ -71,6 +84,9 @@ const tapperModule = {
 
         if (this.taps.length >= 2) {
             this.calculateBPM();
+            // one bar in tempo; the first beat stays silent so a late tap is not doubled
+            const beat = 60 / this.bpm;
+            this.clicks = [2, 3, 4, 5].map(n => audio.click(n * beat));
         }
 
         clearTimeout(this.resetTimeout);
@@ -95,6 +111,7 @@ const tapperModule = {
         this.bpm = Math.round(60000 / avgInterval);
 
         if (this.bpm < 20) this.bpm = 20;
+        localStorage.setItem('musixbooth_bpm', this.bpm);
         
         this.updateDisplay();
     },
@@ -129,8 +146,6 @@ const tapperModule = {
 
             navigator.clipboard.writeText(this.bpm.toString()).then(() => {
                 this.showNotification(`BPM ${this.bpm} copied!`, 'success');
-
-                localStorage.setItem('musixbooth_bpm', this.bpm);
             }).catch(() => {
                 this.showNotification('Failed to copy', 'error');
             });
